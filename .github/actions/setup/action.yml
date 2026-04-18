@@ -11,6 +11,7 @@ runs:
     - uses: actions/setup-node@v4
       with:
         node-version: 22
+
     - name: Cache node modules
       uses: actions/cache@v4
       env:
@@ -18,10 +19,13 @@ runs:
       with:
         path: ./firmware/node_modules
         key: ${{ runner.os }}-npm-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - run: npm ci
+
+    - name: Install dependencies
+      run: npm ci
       working-directory: ./firmware
       shell: bash
-    - name: check latest release tag of Moddable
+
+    - name: Check latest release tag of Moddable
       if: inputs.target-branch == ''
       run: |
         API_URL="https://api.github.com/repos/Moddable-OpenSource/moddable/commits/public"
@@ -30,19 +34,27 @@ runs:
         echo "Latest commit of Moddable: $LATEST_COMMIT"
         echo "moddable_cache_key=${{ runner.os }}-moddable-$LATEST_COMMIT" >> $GITHUB_ENV
       shell: bash
-    - name: Restore cache of Moddale and ESP32
+
+    - name: Restore cache of Moddable and ESP32
       if: inputs.target-branch == ''
       id: restore-cache-moddable
       uses: actions/cache/restore@v4
       with:
         path: |
-          /home/runner/.local/share
-          /home/runner/.espressif
+          ~/.local/share
+          ~/.espressif
         key: ${{ env.moddable_cache_key }}-fontbm2
-    - name: install Moddable
+
+    - name: Install system dependencies
       if: steps.restore-cache-moddable.outputs.cache-hit != 'true'
       run: |
         sudo apt-get update
+        sudo apt-get install -y cmake libfreetype6-dev python3 python3-pip git curl
+      shell: bash
+
+    - name: Install Moddable SDK
+      if: steps.restore-cache-moddable.outputs.cache-hit != 'true'
+      run: |
         if [ -z "${{ inputs.target-branch }}" ]; then
           npm run setup
         else
@@ -50,29 +62,30 @@ runs:
         fi
       working-directory: ./firmware
       shell: bash
-    - name: install ESP32
+
+    - name: Install ESP32 toolchain
       if: steps.restore-cache-moddable.outputs.cache-hit != 'true'
       run: |
-        sudo apt-get update
         source $HOME/.local/share/xs-dev-export.sh && npm run setup -- --device=esp32
       working-directory: ./firmware
       shell: bash
-    - name: install fontbm
+
+    - name: Install fontbm
       if: steps.restore-cache-moddable.outputs.cache-hit != 'true'
       run: |
-        sudo apt-get install -y cmake libfreetype6-dev
         git clone --depth 1 https://github.com/vladimirgamalyan/fontbm.git $HOME/.local/share/fontbm
         cd $HOME/.local/share/fontbm && mkdir -p build && cd build
         cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
         printf '\nexport FONTBM=%s\n' "$HOME/.local/share/fontbm/build/fontbm" >> $HOME/.local/share/xs-dev-export.sh
       shell: bash
-    - name: Save cache of Moddale and ESP32
+
+    - name: Save cache of Moddable and ESP32
       if: inputs.target-branch == '' && steps.restore-cache-moddable.outputs.cache-hit != 'true'
       id: save-cache-moddable
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: |
-          /home/runner/.local/share
-          /home/runner/.espressif
+          ~/.local/share
+          ~/.espressif
         key: ${{ env.moddable_cache_key }}-fontbm2
