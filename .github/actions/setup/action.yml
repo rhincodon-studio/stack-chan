@@ -48,8 +48,8 @@ runs:
     - name: Install system dependencies
       if: steps.restore-cache-moddable.outputs.cache-hit != 'true'
       run: |
-        apt-get update
-        apt-get install -y cmake libfreetype6-dev python3 python3-pip git curl
+        sudo apt-get update
+        sudo apt-get install -y cmake libfreetype6-dev python3 python3-pip git curl
       shell: bash
 
     - name: Install Moddable SDK
