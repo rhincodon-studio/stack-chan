@@ -1,0 +1,85 @@
+name: Build and Release Firmware
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target platform'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - esp32/m5stack
+          - esp32/m5stack_core2
+          - esp32/m5stack_cores3
+
+jobs:
+  build:
+    runs-on: [arc-runner-set]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-22.04
+
+    strategy:
+      matrix:
+        target:
+          - esp32/m5stack
+          - esp32/m5stack_core2
+          - esp32/m5stack_cores3
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Build firmware
+        run: |
+          source "$HOME/.local/share/xs-dev-export.sh"
+          npm run build --target=${{ matrix.target }}
+        working-directory: ./firmware
+
+      - name: Bundle firmware
+        run: |
+          source "$HOME/.local/share/xs-dev-export.sh"
+          npm run bundle --target=${{ matrix.target }} || true
+        working-directory: ./firmware
+
+      - name: Prepare artifacts
+        run: |
+          TARGET_NAME=$(echo "${{ matrix.target }}" | tr '/' '-')
+          mkdir -p artifacts
+          cp -r firmware/build/* artifacts/ 2>/dev/null || true
+          # Rename with target name
+          for f in artifacts/*.bin; do
+            [ -f "$f" ] && mv "$f" "${f%.bin}-${TARGET_NAME}.bin"
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.target == 'esp32/m5stack' && 'basic' || matrix.target == 'esp32/m5stack_core2' && 'core2' || 'cores3' }}
+          path: artifacts/
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    runs-on: [arc-runner-set]
+    if: startsWith(github.ref, 'refs/tags/')
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: firmware-artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: firmware-artifacts/**/*.bin
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
